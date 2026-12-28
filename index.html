@@ -197,6 +197,7 @@ footer svg{width:28px;height:28px;flex:none}
   <div class="wrap">
     <a class="brand" href="#panel" aria-label="Plaza C2, inicio"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#F4A582"/><path d="M20 7 33.5 14.5H6.5Z" fill="#4A2C1E"/><rect x="9.5" y="17" width="4.5" height="11" rx="1" fill="#4A2C1E"/><rect x="17.75" y="17" width="4.5" height="11" rx="1" fill="#FFFFFF"/><rect x="26" y="17" width="4.5" height="11" rx="1" fill="#4A2C1E"/><rect x="6.5" y="29.5" width="27" height="3.5" rx="1" fill="#4A2C1E"/></svg><span>Plaza <span class="tag">C2</span><small>Auxiliar Administrativo del Estado</small></span></a>
     <nav class="tabs" aria-label="Secciones">
+      <a href="#hoy" data-v="hoy">Hoy</a>
       <a href="#panel" data-v="panel">Inicio</a>
       <a href="#temario" data-v="temario">Temario</a>
       <a href="#test" data-v="test">Test</a>
@@ -207,6 +208,20 @@ footer svg{width:28px;height:28px;flex:none}
 </header>
 
 <main class="wrap">
+
+<!-- HOY -->
+<section class="view" id="v-hoy" hidden>
+  <div class="card">
+    <h1 style="font-size:1.4rem;margin:0 0 .3rem">Hoy</h1>
+    <p class="note">Lo que toca hoy, sin más.</p>
+    <p><b id="h-min">0</b> de <span id="h-goal">360</span> min efectivos</p>
+    <div class="bar"><span id="h-bar" style="width:0%"></span></div>
+    <label class="note">Objetivo diario (300–360 min) <input id="h-obj" type="number" min="300" max="360" step="5" value="360"></label>
+  </div>
+  <div class="card"><h2>Bloques de hoy</h2><ol id="h-bloques" class="hist"></ol></div>
+  <div class="card"><h2>Repasos de hoy</h2><ul id="h-rep" class="hist"></ul></div>
+  <div class="card"><h2>Siguiente tema</h2><p id="h-next"></p><a href="#temario">Ir al temario</a></div>
+</section>
 
 <!-- PANEL -->
 <section class="view" id="v-panel">
@@ -686,20 +701,52 @@ function pmRender(){const m=Math.floor(left/60),s=left%60;$('#pm-clock').textCon
   const ph=$('#pm-phase');ph.textContent=phase==='study'?'Estudio':phase==='short'?'Descanso corto':'Descanso largo';ph.classList.toggle('rest',phase!=='study');
   $('#pm-go').textContent=run?'Pausar':'Empezar';$('#pm-count').textContent=`Hoy: ${pd.n} pomodoro${pd.n===1?'':'s'}`}
 function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)();[0,.25,.5].forEach(t=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.setValueAtTime(.15,c.currentTime+t);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+t+.2);o.connect(g).connect(c.destination);o.start(c.currentTime+t);o.stop(c.currentTime+t+.2)})}catch(e){}}
-function nextPhase(sound){if(phase==='study'){pd.n++;cycles++;store.set('pomo',pd);phase=cycles%4===0?'long':'short'}else phase='study';left=PH[phase];if(sound)beep();pmRender()}
+function nextPhase(sound){if(phase==='study'){pd.n++;cycles++;store.set('pomo',pd);addMin(25);phase=cycles%4===0?'long':'short'}else phase='study';left=PH[phase];if(sound)beep();pmRender()}
 $('#pm-go').addEventListener('click',()=>{if(run){clearInterval(run);run=null}else{run=setInterval(()=>{left--;if(left<=0)nextPhase(true);pmRender()},1000)}pmRender()});
 $('#pm-reset').addEventListener('click',()=>{clearInterval(run);run=null;phase='study';left=PH.study;pmRender()});
 $('#pm-skip').addEventListener('click',()=>nextPhase(false));
 
+/* ---------- Hoy y repasos ---------- */
+const INT=[1,3,7,14,30];
+const RES={no:{l:'No lo recuerdo',f:()=>0},cuesta:{l:'Me cuesta',f:p=>Math.max(0,p-1)},parcial:{l:'Lo recuerdo parcialmente',f:p=>p},bien:{l:'Lo recuerdo bien',f:p=>Math.min(4,p+1)},domino:{l:'Lo domino',f:p=>Math.min(4,p+2)}};
+const BLOQUES=[['09:00','10:45','Legislación'],['11:00','12:45','Informática y Excel'],['13:00','14:10','Repasos acumulativos'],['15:30','16:40','Test y corrección'],['17:00','18:10','Psicotécnicos y puntos débiles']];
+const hoyStr=()=>new Date().toISOString().slice(0,10);
+function addDays(s,n){const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+function topicKeys(){const a=[];for(const b of ['I','II'])TEMARIO[b].temas.forEach((t,i)=>a.push({k:key(b,i),b,i,t}));return a}
+function ensureRep(){const rep=store.get('rep',{});let ch=false;for(const x of topicKeys()){if((estado[x.k]||0)>=1&&!rep[x.k]){rep[x.k]={paso:0,next:addDays(hoyStr(),INT[0]),hist:[]};ch=true}}if(ch)store.set('rep',rep);return rep}
+function dominado(x){const h=x.hist||[];return h.length>=2&&h[h.length-1]==='domino'&&h[h.length-2]==='domino'}
+function rate(k,r){const rep=store.get('rep',{});const x=rep[k];if(!x)return;x.paso=RES[r].f(x.paso);x.next=addDays(hoyStr(),INT[x.paso]);x.hist=[...(x.hist||[]),r].slice(-5);rep[k]=x;store.set('rep',rep);renderHoy()}
+function addMin(n){let mm=store.get('min',{d:hoyStr(),m:0});if(mm.d!==hoyStr())mm={d:hoyStr(),m:0};mm.m+=n;store.set('min',mm)}
+function nextTopic(){for(const x of topicKeys())if(!(estado[x.k]>0))return x;return null}
+function renderHoy(){
+  ensureRep();
+  const t=hoyStr();
+  const obj=Math.min(360,Math.max(300,store.get('obj',360)));
+  $('#h-obj').value=obj;
+  let mm=store.get('min',{d:t,m:0});if(mm.d!==t)mm={d:t,m:0};
+  $('#h-min').textContent=mm.m;$('#h-goal').textContent=obj;
+  $('#h-bar').style.width=Math.min(100,Math.round(mm.m/obj*100))+'%';
+  const rep=store.get('rep',{});
+  const due=topicKeys().filter(x=>rep[x.k]&&rep[x.k].next<=t).sort((a,b)=>rep[a.k].next<rep[b.k].next?-1:1);
+  $('#h-rep').innerHTML=due.length?due.map(x=>`<li><div><b>T${x.i+1}</b> ${esc(x.t)}${dominado(rep[x.k])?' <span class="note">· Dominado</span>':''}</div><div class="rep-btns">${Object.keys(RES).map(r=>`<button class="state" data-rk="${x.k}" data-r="${r}">${RES[r].l}</button>`).join('')}</div></li>`).join(''):'<li><span class="note">No tienes repasos para hoy.</span></li>';
+  const cur=(store.get('bl',{})[t])||[];
+  $('#h-bloques').innerHTML=BLOQUES.map((x,i)=>`<li><button class="state" data-bl="${i}">${cur[i]?'Hecho':'Pendiente'}</button> <span>${x[0]}–${x[1]} · ${x[2]}</span></li>`).join('');
+  const nx=nextTopic();$('#h-next').textContent=nx?`T${nx.i+1}. ${nx.t}`:'Temario completo. Toca repasar.';
+}
+$('#h-rep').addEventListener('click',e=>{const b=e.target.closest('[data-rk]');if(b)rate(b.dataset.rk,b.dataset.r)});
+$('#h-bloques').addEventListener('click',e=>{const b=e.target.closest('[data-bl]');if(!b)return;const t=hoyStr(),all=store.get('bl',{}),cur=all[t]||[];cur[+b.dataset.bl]=!cur[+b.dataset.bl];all[t]=cur;store.set('bl',all);renderHoy()});
+$('#h-obj').addEventListener('change',e=>{store.set('obj',Math.min(360,Math.max(300,+e.target.value||360)));renderHoy()});
+
 /* ---------- Navegación ---------- */
-const VIEWS=['panel','temario','test','nota','estudio'];
-function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'panel';
+const VIEWS=['hoy','panel','temario','test','nota','estudio'];
+function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'hoy';
   VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});
+  if(v==='hoy')renderHoy();
   document.querySelectorAll('nav.tabs a').forEach(a=>{if(a.dataset.v===v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   window.scrollTo(0,0)}
 window.addEventListener('hashchange',route);
 
-renderTemario();renderPanel();newTest();calc('p1');calc('p2');pmRender();route();
+renderTemario();renderPanel();renderHoy();newTest();calc('p1');calc('p2');pmRender();route();
 setInterval(renderPanel,60000);
 })();
 </script>
